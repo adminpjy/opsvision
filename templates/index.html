@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>实时视频监控</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+            background-color: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        h1 {
+            text-align: center;
+            color: #333;
+        }
+        .video-container {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 20px;
+        }
+        .video-item {
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            padding: 15px;
+            text-align: center;
+        }
+        .video-item h3 {
+            margin-top: 0;
+            color: #555;
+        }
+        .video-feed {
+            max-width: 100%;
+            height: auto;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .controls {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+        .controls input, .controls button {
+            padding: 8px 12px;
+            margin: 5px;
+            font-size: 14px;
+        }
+        .status {
+            margin-top: 10px;
+            padding: 10px;
+            border-radius: 4px;
+        }
+        .status.success {
+            background-color: #d4edda;
+            color: #155724;
+        }
+        .status.error {
+            background-color: #f8d7da;
+            color: #721c24;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>实时视频监控</h1>
+        
+        <div class="controls">
+            <h2>添加摄像头</h2>
+            <input type="text" id="cameraId" placeholder="摄像头ID" />
+            <input type="text" id="rtspUrl" placeholder="RTSP地址" value="rtsp://172.27.192.1:8554/mystream" />
+            <input type="number" id="detectFrequency" placeholder="检测频率" step="0.1" value="0.1" />
+            <button onclick="addStream()">添加流</button>
+        </div>
+        
+        <div id="statusMessage" class="status" style="display: none;"></div>
+        
+        <div class="video-container" id="videoContainer">
+            <!-- 视频流将通过JavaScript动态添加 -->
+        </div>
+    </div>
+
+    <script>
+        // 摄像头列表
+        let cameras = [];
+        
+        // 添加摄像头流
+        async function addStream() {
+            const cameraId = document.getElementById('cameraId').value;
+            const rtspUrl = document.getElementById('rtspUrl').value;
+            const detectFrequency = parseFloat(document.getElementById('detectFrequency').value) || 0.1;
+            
+            if (!cameraId || !rtspUrl) {
+                showStatus('请输入摄像头ID和RTSP地址', 'error');
+                return;
+            }
+            
+            try {
+                const response = await fetch('/add_stream', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        cameraID: cameraId,
+                        rtspUrl: rtspUrl,
+                        detectFrequency: detectFrequency
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    showStatus(data.message, 'success');
+                    document.getElementById('cameraId').value = '';
+                    // 添加到摄像头列表并创建视频元素
+                    if (!cameras.includes(cameraId)) {
+                        cameras.push(cameraId);
+                        addVideoElement(cameraId);
+                    }
+                } else {
+                    showStatus(data.error || '添加流失败', 'error');
+                }
+            } catch (error) {
+                showStatus('添加流时发生错误: ' + error.message, 'error');
+            }
+        }
+        
+        // 显示状态消息
+        function showStatus(message, type) {
+            const statusDiv = document.getElementById('statusMessage');
+            statusDiv.textContent = message;
+            statusDiv.className = `status ${type}`;
+            statusDiv.style.display = 'block';
+            
+            // 3秒后自动隐藏
+            setTimeout(() => {
+                statusDiv.style.display = 'none';
+            }, 3000);
+        }
+        
+        // 添加视频元素到页面
+        function addVideoElement(cameraId) {
+            const videoContainer = document.getElementById('videoContainer');
+            
+            // 检查是否已经存在该摄像头的视频元素
+            const existingElement = document.getElementById(`video-item-${cameraId}`);
+            if (existingElement) {
+                return;
+            }
+            
+            const videoItem = document.createElement('div');
+            videoItem.className = 'video-item';
+            videoItem.id = `video-item-${cameraId}`;
+            
+            videoItem.innerHTML = `
+                <h3>${cameraId}</h3>
+                <img class="video-feed" src="/video_feed/${cameraId}" alt="${cameraId} 视频流" />
+                <button onclick="removeStream('${cameraId}')">移除</button>
+            `;
+            
+            videoContainer.appendChild(videoItem);
+        }
+        
+        // 移除摄像头流
+        async function removeStream(cameraId) {
+            try {
+                const response = await fetch('/remove_stream', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        cameraID: cameraId
+                    })
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    showStatus(data.message, 'success');
+                    // 从页面移除视频元素
+                    const videoItem = document.getElementById(`video-item-${cameraId}`);
+                    if (videoItem) {
+                        videoItem.remove();
+                    }
+                    // 从摄像头列表移除
+                    cameras = cameras.filter(id => id !== cameraId);
+                } else {
+                    showStatus(data.error || '移除流失败', 'error');
+                }
+            } catch (error) {
+                showStatus('移除流时发生错误: ' + error.message, 'error');
+            }
+        }
+        
+        // 页面加载时获取当前状态
+        window.onload = async function() {
+            try {
+                const response = await fetch('/status');
+                const data = await response.json();
+                
+                // 为每个现有的摄像头创建视频元素
+                for (const cameraId in data) {
+                    cameras.push(cameraId);
+                    addVideoElement(cameraId);
+                }
+            } catch (error) {
+                console.error('获取状态时发生错误:', error);
+            }
+        };
+    </script>
+</body>
+</html>
